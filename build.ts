@@ -9,8 +9,7 @@ type Live = {
   avatarUrl: string;
   stars: number;
   commitsYear: number;
-  contributions: number;
-  weeks: { date: string; count: number }[][];
+  latest: { repo: string; message: string; at: string } | null;
 };
 type Card = { file: string; width: number; height: number; svg: string };
 type Weight = 'r' | 'm' | 's';
@@ -38,9 +37,11 @@ export async function fetchLive(token: string): Promise<Live> {
     user(login: $login) {
       avatarUrl
       repositories(first: 100, ownerAffiliations: OWNER, isFork: false, privacy: PUBLIC) { nodes { stargazerCount } }
+      recent: repositories(first: 2, ownerAffiliations: OWNER, isFork: false, privacy: PUBLIC, orderBy: { field: PUSHED_AT, direction: DESC }) {
+        nodes { name defaultBranchRef { target { ... on Commit { history(first: 15) { nodes { messageHeadline committedDate } } } } } }
+      }
       contributionsCollection(from: $from, to: $to) {
         totalCommitContributions
-        contributionCalendar { totalContributions weeks { contributionDays { date contributionCount } } }
       }
     }
   }`;
@@ -60,10 +61,13 @@ export async function fetchLive(token: string): Promise<Live> {
     // shortcut: first 100 owned repos only, paginate if the account ever passes 100 public repos
     stars: arr(u.repositories?.nodes, 'repositories').reduce((s, r) => s + num(r?.stargazerCount, 'repo stars'), 0),
     commitsYear: num(u.contributionsCollection?.totalCommitContributions, 'commits'),
-    contributions: num(u.contributionsCollection?.contributionCalendar?.totalContributions, 'contributions'),
-    weeks: arr(u.contributionsCollection?.contributionCalendar?.weeks, 'weeks').map((w) =>
-      arr(w?.contributionDays, 'days').map((d) => ({ date: str(d?.date, 'day date'), count: num(d?.contributionCount, 'day count') })),
-    ),
+    // the profile repo itself only gets the bot's card refreshes, so it never counts as what i'm working on
+    latest: (() => {
+      const r = arr(u.recent?.nodes, 'recent').find((n) => n?.name !== LOGIN);
+      // release bumps are a bare version number, they say nothing about the work
+      const c = r && arr(r.defaultBranchRef?.target?.history?.nodes ?? [], 'recent history').find((n) => !/^v?\d+(\.\d+)+\S*$/.test(String(n?.messageHeadline).trim()));
+      return c ? { repo: str(r.name, 'repo name'), message: str(c.messageHeadline, 'commit message'), at: str(c.committedDate, 'commit date') } : null;
+    })(),
   };
 }
 
@@ -203,35 +207,39 @@ export function renderHeader(portrait: string[], live: Live): Card {
   return { file: 'header.svg', width: W, height: H, svg: svg(W, H, t.wall, css, wall + plaster + back + face + textBlock) };
 }
 
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+function ago(iso: string, now: number): string {
+  const m = Math.max(0, Math.floor((now - Date.parse(iso)) / 60000));
+  if (m < 60) return `${Math.max(1, m)}m ago`;
+  if (m < 1440) return `${Math.floor(m / 60)}h ago`;
+  if (m < 43200) return `${Math.floor(m / 1440)}d ago`;
+  return `${Math.floor(m / 43200)}mo ago`;
+}
 
-/** The contribution calendar as embossed dots: an empty day is a faint dot in the wall, a busy one a big ink dot. */
-export function renderYear(live: Live): Card {
-  const H = 178;
+function clip(s: string, size: number, max: number, w: Weight = 'r'): string {
+  if (width(s, size, w) <= max) return s;
+  const out = [...s];
+  while (out.length && width(`${out.join('').trimEnd()}…`, size, w) > max) out.pop();
+  return `${out.join('').trimEnd()}…`;
+}
+
+/** The newest public commit, with its repo name embossed in braille on the right like a plaque. */
+export function renderNow(live: Live, now: number): Card {
+  const H = 132;
   const t = HOUSE;
-  const pitch = 13;
-  const counts = live.weeks.flat().map((d) => d.count).filter((c) => c > 0).sort((a, b) => a - b);
-  // levels by quartile of active days, so one huge day doesn't flatten the rest
-  const cut = [0.25, 0.5, 0.75].map((q) => counts[Math.floor(q * (counts.length - 1))] ?? 1);
-  const level = (c: number) => (c === 0 ? 0 : 1 + cut.filter((v) => c > v).length);
-  const sizes = [2, 3.2, 4.6, 6, 7.6];
-  const colors = ['#2a2a2a', '#6f6e6c', '#9d9b98', '#c8c6c3', t.ink];
-  const gx = Math.round((W - live.weeks.length * pitch) / 2);
-  const gy = 72;
-
-  const byLevel: [number, number][][] = sizes.map(() => []);
-  const months: string[] = [];
-  live.weeks.forEach((week, wi) => {
-    for (const d of week) {
-      const day = new Date(`${d.date}T00:00:00Z`);
-      byLevel[level(d.count)].push([gx + wi * pitch + pitch / 2, gy + day.getUTCDay() * pitch + pitch / 2]);
-      if (day.getUTCDate() === 1) months.push(text(gx + wi * pitch + 2, gy - 12, MONTHS[day.getUTCMonth()], 11, t.ink3));
-    }
-  });
-  const dots = byLevel.map((pts, i) => dotPath(pts, colors[i], sizes[i])).join('');
-  const year = live.weeks[0]?.[0]?.date.slice(0, 4) ?? '';
-  const head = text(gx, 34, `${live.contributions} contributions in ${year}`, 13, t.ink3, 'm');
-  return { file: 'year.svg', width: W, height: H, svg: svg(W, H, t.wall, '', head + months.join('') + dots) };
+  if (!live.latest) return { file: 'now.svg', width: W, height: H, svg: svg(W, H, t.wall, '', text(40, 74, 'nothing public lately', 15, t.ink3)) };
+  const { repo, message, at } = live.latest;
+  const dot = 4.2;
+  const cells = transliterate(repo);
+  const plaqueW = cells.length * dot * 3.4;
+  const py = (H - dot * 3) / 2;
+  const plaque = dotPath(cellDots(cells, W - 40 - plaqueW, py, plaqueW + 1, py + dot * 3 + 1, dot), '#4e4e4e', dot * 0.62);
+  const maxText = W - 80 - plaqueW - 40;
+  const body = [
+    text(40, 50, `now · ${repo} · ${ago(at, now)}`, 12.5, t.ink3, 'm'),
+    text(40, 88, clip(message, 22, maxText, 'm'), 22, t.ink, 'm', ' letter-spacing="-0.3"'),
+    plaque,
+  ].join('');
+  return { file: 'now.svg', width: W, height: H, svg: svg(W, H, t.wall, '', body) };
 }
 
 // ---------- fonts: subset each card to the letters it uses ----------
@@ -265,7 +273,7 @@ try {
 }
 
 const portrait = await dither(avatar, PORTRAIT.side / PORTRAIT.pitch, PORTRAIT.side / PORTRAIT.pitch, true);
-const cards = await Promise.all([renderHeader(portrait, live), renderYear(live)].map(embedFonts));
+const cards = await Promise.all([renderHeader(portrait, live), renderNow(live, Date.now())].map(embedFonts));
 
 await mkdir(new URL('cards/', import.meta.url), { recursive: true });
 for (const c of cards) {
