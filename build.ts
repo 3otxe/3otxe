@@ -242,6 +242,21 @@ export function renderNow(live: Live, now: number): Card {
   return { file: 'now.svg', width: W, height: H, svg: svg(W, H, t.wall, '', body) };
 }
 
+const LINKS = ['linkedin', 'discord', 'telegram', 'spotify'];
+
+/** One exit link as its own slab: the name, and the name again in braille, so the row matches the cards above. */
+export function renderLink(label: string): Card {
+  const [LW, LH] = [206, 52];
+  const t = HOUSE;
+  const dot = 1.9;
+  const cells = transliterate(label.split('.')[0]);
+  const bw = cells.length * dot * 3.4;
+  const name = text(18, 31, label, 14, t.ink, 'm');
+  const braille = dotPath(cellDots(cells, LW - 16 - bw, 23, bw + 1, 23 + dot * 3 + 1, dot), '#4e4e4e', dot * 0.62);
+  const fits = 18 + width(label, 14, 'm') + 14 < LW - 16 - bw;
+  return { file: `link-${label.split('.')[0]}.svg`, width: LW, height: LH, svg: svg(LW, LH, t.wall, '', name + (fits ? braille : '')) };
+}
+
 // ---------- fonts: subset each card to the letters it uses ----------
 
 async function embedFonts(card: Card): Promise<Card> {
@@ -273,7 +288,7 @@ try {
 }
 
 const portrait = await dither(avatar, PORTRAIT.side / PORTRAIT.pitch, PORTRAIT.side / PORTRAIT.pitch, true);
-const cards = await Promise.all([renderHeader(portrait, live), renderNow(live, Date.now())].map(embedFonts));
+const cards = await Promise.all([renderHeader(portrait, live), renderNow(live, Date.now()), ...LINKS.map(renderLink)].map(embedFonts));
 
 await mkdir(new URL('cards/', import.meta.url), { recursive: true });
 for (const c of cards) {
