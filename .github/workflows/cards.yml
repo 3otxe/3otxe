@@ -33,4 +33,5 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898699+github-actions[bot]@users.noreply.github.com'
           git commit -m 'refresh cards'
+          git pull --rebase
           git push
