@@ -245,16 +245,18 @@ export function renderNow(live: Live, now: number): Card {
 const LINKS = ['linkedin', 'discord', 'telegram', 'spotify'];
 
 /** One exit link as its own slab: the name, and the name again in braille, so the row matches the cards above. */
-export function renderLink(label: string): Card {
-  const [LW, LH] = [206, 52];
+export function renderLink(label: string, last: boolean): Card {
+  // the gap lives inside the image, so four images at exactly 25% with no whitespace end flush with the cards above
+  const [LW, LH, gap] = [210, 52, last ? 0 : 5];
   const t = HOUSE;
   const dot = 1.9;
-  const cells = transliterate(label.split('.')[0]);
+  const cells = transliterate(label);
   const bw = cells.length * dot * 3.4;
+  const right = LW - gap - 16;
+  const slab = `<rect width="${LW - gap}" height="${LH}" fill="${t.wall}"/>`;
   const name = text(18, 31, label, 14, t.ink, 'm');
-  const braille = dotPath(cellDots(cells, LW - 16 - bw, 23, bw + 1, 23 + dot * 3 + 1, dot), '#4e4e4e', dot * 0.62);
-  const fits = 18 + width(label, 14, 'm') + 14 < LW - 16 - bw;
-  return { file: `link-${label.split('.')[0]}.svg`, width: LW, height: LH, svg: svg(LW, LH, t.wall, '', name + (fits ? braille : '')) };
+  const braille = dotPath(cellDots(cells, right - bw, 23, bw + 1, 23 + dot * 3 + 1, dot), '#4e4e4e', dot * 0.62);
+  return { file: `link-${label}.svg`, width: LW, height: LH, svg: svg(LW, LH, 'none', '', slab + name + braille) };
 }
 
 // ---------- fonts: subset each card to the letters it uses ----------
@@ -288,7 +290,7 @@ try {
 }
 
 const portrait = await dither(avatar, PORTRAIT.side / PORTRAIT.pitch, PORTRAIT.side / PORTRAIT.pitch, true);
-const cards = await Promise.all([renderHeader(portrait, live), renderNow(live, Date.now()), ...LINKS.map(renderLink)].map(embedFonts));
+const cards = await Promise.all([renderHeader(portrait, live), renderNow(live, Date.now()), ...LINKS.map((l, i) => renderLink(l, i === LINKS.length - 1))].map(embedFonts));
 
 await mkdir(new URL('cards/', import.meta.url), { recursive: true });
 for (const c of cards) {
