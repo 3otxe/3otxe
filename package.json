@@ -1,0 +1,13 @@
+{
+  "name": "3otxe",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.ts"
+  },
+  "dependencies": {
+    "harfbuzzjs": "^1.6.4",
+    "sharp": "^0.35.6",
+    "subset-font": "^2.10.0"
+  }
+}
