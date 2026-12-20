@@ -242,11 +242,11 @@ export function renderNow(live: Live, now: number): Card {
   return { file: 'now.svg', width: W, height: H, svg: svg(W, H, t.wall, '', body) };
 }
 
-const LINKS = ['linkedin', 'discord', 'telegram', 'spotify'];
+const LINKS = ['linkedin', 'discord', 'telegram', 'spotify', 'ko-fi'];
 
 /** One exit link as its own slab: the name, and the name again in braille, so the row matches the cards above. */
 export function renderLink(label: string, last: boolean): Card {
-  // the gap lives inside the image, so four images at exactly 25% with no whitespace end flush with the cards above
+  // the gap lives inside the image, so five images at exactly 20% with no whitespace end flush with the cards above
   const [LW, LH, gap] = [210, 52, last ? 0 : 5];
   const t = HOUSE;
   const dot = 1.9;
